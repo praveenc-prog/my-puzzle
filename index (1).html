@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>SHIFT — Sliding Puzzle</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --ocean-deep:   #020d18;
+    --ocean-mid:    #04192e;
+    --ocean-surf:   #063352;
+    --teal:         #0ea5c9;
+    --teal-bright:  #22d3ee;
+    --teal-glow:    rgba(14,165,201,0.35);
+    --gold:         #f0c060;
+    --gold-glow:    rgba(240,192,96,0.3);
+    --glass-bg:     rgba(255,255,255,0.06);
+    --glass-border: rgba(255,255,255,0.12);
+    --text-hi:      #e8f4f8;
+    --text-mid:     #7dafc5;
+    --text-lo:      #3a6070;
+    --ease-spring:  cubic-bezier(0.34,1.56,0.64,1);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin:0; padding:0; }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--ocean-deep);
+    color: var(--text-hi);
+    min-height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+    overflow-x: hidden;
+  }
+
+  /* ── ANIMATED OCEAN BACKGROUND ── */
+  .bg {
+    position: fixed; inset: 0; z-index: 0; overflow: hidden;
+    background: radial-gradient(ellipse at 30% 20%, #072840 0%, transparent 55%),
+                radial-gradient(ellipse at 75% 80%, #031c30 0%, transparent 55%),
+                var(--ocean-deep);
+  }
+  .bg::before {
+    content:'';
+    position:absolute; inset:0;
+    background:
+      radial-gradient(circle at 20% 50%, rgba(14,165,201,0.07) 0%, transparent 40%),
+      radial-gradient(circle at 80% 30%, rgba(6,51,82,0.5) 0%, transparent 35%);
+    animation: drift 12s ease-in-out infinite alternate;
+  }
+  .bg::after {
+    content:'';
+    position:absolute; bottom:0; left:0; right:0; height:40%;
+    background: linear-gradient(to top, rgba(14,165,201,0.04), transparent);
+  }
+  @keyframes drift {
+    from { transform: translateY(0) scale(1); }
+    to   { transform: translateY(-20px) scale(1.03); }
+  }
+
+  /* bubbles */
+  .bubble {
+    position:absolute; border-radius:50%;
+    background: radial-gradient(circle at 30% 30%, rgba(34,211,238,0.15), rgba(14,165,201,0.04));
+    border: 1px solid rgba(34,211,238,0.08);
+    animation: rise linear infinite;
+  }
+  @keyframes rise {
+    0%   { transform: translateY(0)   scale(1);    opacity:0; }
+    10%  { opacity:1; }
+    90%  { opacity:0.6; }
+    100% { transform: translateY(-90vh) scale(1.3); opacity:0; }
+  }
+
+  /* ── WRAPPER ── */
+  .app { position:relative; z-index:1; width:100%; max-width:460px; padding:24px 20px; }
+
+  /* ── SCREENS ── */
+  .screen { display:none; flex-direction:column; align-items:center; }
+  .screen.active { display:flex; animation: fadeUp 0.45s var(--ease-spring) both; }
+  @keyframes fadeUp {
+    from { opacity:0; transform:translateY(28px) scale(0.97); }
+    to   { opacity:1; transform:translateY(0)    scale(1); }
+  }
+
+  /* ── HOME ── */
+  .logo-badge {
+    display:inline-flex; align-items:center; gap:8px;
+    background: var(--glass-bg); border:1px solid var(--glass-border);
+    border-radius:999px; padding:6px 18px; font-size:11px; font-weight:500;
+    color:var(--teal-bright); letter-spacing:3px; text-transform:uppercase;
+    margin-bottom:20px; backdrop-filter:blur(8px);
+  }
+  .logo-badge span { width:6px;height:6px;border-radius:50%;background:var(--teal-bright);
+    box-shadow:0 0 8px var(--teal-bright); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:0.4;} }
+
+  h1 {
+    font-family:'Playfair Display',serif;
+    font-size: clamp(72px, 18vw, 108px);
+    font-weight:900; line-height:0.9; letter-spacing:-3px;
+    background: linear-gradient(135deg, #e8f4f8 20%, var(--teal) 60%, var(--teal-bright));
+    -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+    text-align:center; margin-bottom:8px;
+  }
+  .tagline {
+    font-size:12px; font-weight:500; letter-spacing:6px; text-transform:uppercase;
+    color:var(--text-lo); margin-bottom:44px;
+  }
+
+  .level-grid { display:flex; flex-direction:column; gap:12px; width:100%; }
+
+  .level-card {
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    border-radius:20px; padding:20px 22px;
+    cursor:pointer; display:flex; align-items:center; gap:18px;
+    backdrop-filter:blur(12px);
+    transition: transform 0.2s var(--ease-spring), box-shadow 0.2s ease, border-color 0.2s ease;
+    position:relative; overflow:hidden;
+  }
+  .level-card::before {
+    content:''; position:absolute; inset:0; border-radius:20px;
+    background: linear-gradient(135deg, rgba(255,255,255,0.04), transparent);
+    pointer-events:none;
+  }
+  .level-card:hover {
+    transform: translateY(-3px) scale(1.01);
+    box-shadow: 0 16px 40px rgba(0,0,0,0.4), 0 0 30px var(--teal-glow);
+    border-color: var(--teal);
+  }
+  .level-card:active { transform: translateY(0) scale(0.99); }
+
+  .level-orb {
+    width:54px; height:54px; border-radius:16px; flex-shrink:0;
+    display:flex; align-items:center; justify-content:center;
+    font-family:'Playfair Display',serif; font-size:26px; font-weight:700;
+    position:relative;
+  }
+  .level-orb::after {
+    content:''; position:absolute; inset:0; border-radius:16px;
+    border:1px solid rgba(255,255,255,0.15);
+  }
+
+  .level-text { flex:1; }
+  .level-num { font-size:10px; font-weight:600; letter-spacing:4px; text-transform:uppercase; color:var(--text-lo); margin-bottom:3px; }
+  .level-name { font-family:'Playfair Display',serif; font-size:22px; font-weight:700; line-height:1.1; }
+  .level-desc { font-size:12px; color:var(--text-mid); margin-top:2px; }
+
+  .level-right { text-align:right; flex-shrink:0; }
+  .cleared-tag {
+    font-size:9px; font-weight:600; letter-spacing:2px; text-transform:uppercase;
+    padding:4px 10px; border-radius:999px; border:1px solid;
+  }
+  .best-score { font-size:11px; color:var(--text-lo); margin-top:6px; }
+
+  .home-footer { margin-top:36px; font-size:11px; font-weight:500; letter-spacing:3px; text-transform:uppercase; color:var(--text-lo); }
+
+  /* ── GAME ── */
+  .game-header {
+    width:100%; display:flex; justify-content:space-between; align-items:center;
+    margin-bottom:22px;
+  }
+  .ghost-btn {
+    background:var(--glass-bg); border:1px solid var(--glass-border);
+    border-radius:12px; padding:9px 18px;
+    font-family:'DM Sans',sans-serif; font-weight:600; font-size:12px;
+    letter-spacing:1px; color:var(--text-mid); cursor:pointer;
+    backdrop-filter:blur(8px);
+    transition: all 0.15s ease;
+  }
+  .ghost-btn:hover { background:rgba(255,255,255,0.1); color:var(--text-hi); border-color:var(--teal); }
+  .ghost-btn:active { transform:scale(0.97); }
+
+  .level-pill {
+    text-align:center;
+    background:var(--glass-bg); border:1px solid var(--glass-border);
+    border-radius:999px; padding:8px 22px; backdrop-filter:blur(8px);
+  }
+  .level-pill .num { font-size:9px; font-weight:600; letter-spacing:4px; text-transform:uppercase; color:var(--text-lo); }
+  .level-pill .name { font-family:'Playfair Display',serif; font-size:17px; font-weight:700; }
+
+  .stats-row { display:flex; gap:10px; margin-bottom:18px; }
+  .stat-glass {
+    flex:1; background:var(--glass-bg); border:1px solid var(--glass-border);
+    border-radius:16px; padding:12px 16px; text-align:center; backdrop-filter:blur(8px);
+  }
+  .stat-glass .s-label { font-size:9px; font-weight:600; letter-spacing:4px; text-transform:uppercase; color:var(--text-lo); margin-bottom:4px; }
+  .stat-glass .s-val   { font-family:'Playfair Display',serif; font-size:28px; font-weight:700; line-height:1; }
+
+  .board-container {
+    padding:14px;
+    background: rgba(4,25,46,0.6);
+    border:1px solid var(--glass-border);
+    border-radius:26px;
+    backdrop-filter:blur(16px);
+    box-shadow: 0 24px 60px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.03) inset;
+  }
+
+  .board { display:grid; gap:5px; }
+
+  .tile {
+    display:flex; align-items:center; justify-content:center;
+    border-radius:14px; cursor:pointer; font-weight:600; user-select:none;
+    position:relative; overflow:hidden;
+    transition: transform 0.12s var(--ease-spring), box-shadow 0.12s ease, background 0.18s ease;
+    border:1px solid rgba(255,255,255,0.1);
+  }
+  .tile::before {
+    content:''; position:absolute; inset:0; border-radius:14px;
+    background:linear-gradient(135deg,rgba(255,255,255,0.1),transparent 60%);
+    pointer-events:none;
+  }
+  .tile:hover  { transform:scale(1.06); box-shadow:0 6px 20px rgba(0,0,0,0.4), 0 0 12px var(--teal-glow); }
+  .tile:active { transform:scale(0.94); }
+
+  .tile.correct {
+    border-color:rgba(34,211,238,0.5);
+    box-shadow:0 0 16px rgba(34,211,238,0.2);
+  }
+  .tile.blank {
+    background:rgba(255,255,255,0.02) !important;
+    border:1px dashed rgba(255,255,255,0.06) !important;
+    cursor:default; box-shadow:none;
+  }
+  .tile.blank::before { display:none; }
+  .tile.blank:hover  { transform:none; box-shadow:none; }
+  .tile.blank:active { transform:none; }
+
+  .tile.pop { animation: tilePop 0.15s var(--ease-spring); }
+  @keyframes tilePop {
+    0%   { transform:scale(0.88); }
+    60%  { transform:scale(1.06); }
+    100% { transform:scale(1); }
+  }
+
+  .correct-dot {
+    position:absolute; top:4px; right:5px;
+    width:5px; height:5px; border-radius:50%;
+    background:var(--teal-bright);
+    box-shadow:0 0 6px var(--teal-bright);
+  }
+
+  .game-hint { margin-top:18px; font-size:11px; font-weight:500; letter-spacing:3px; text-transform:uppercase; color:var(--text-lo); }
+
+  /* ── WIN ── */
+  .win-screen { text-align:center; width:100%; }
+
+  .confetti-row { font-size:44px; margin-bottom:14px; animation:confettiBounce 0.6s var(--ease-spring) 0.1s both; }
+  @keyframes confettiBounce {
+    from { transform:scale(0) rotate(-15deg); opacity:0; }
+    to   { transform:scale(1) rotate(0);      opacity:1; }
+  }
+
+  .win-title {
+    font-family:'Playfair Display',serif;
+    font-size:clamp(58px,14vw,88px); font-weight:900; line-height:0.95;
+    letter-spacing:-2px; margin-bottom:6px;
+    animation: fadeUp 0.5s var(--ease-spring) 0.2s both;
+  }
+  .win-sub {
+    font-size:11px; font-weight:600; letter-spacing:6px; text-transform:uppercase;
+    color:var(--text-lo); margin-bottom:28px;
+    animation: fadeUp 0.5s ease 0.3s both;
+  }
+
+  .win-stats {
+    display:flex; gap:10px; justify-content:center; margin-bottom:28px;
+    animation: fadeUp 0.5s ease 0.4s both;
+  }
+  .win-stat {
+    background:var(--glass-bg); border:1px solid var(--glass-border);
+    border-radius:18px; padding:16px 18px; min-width:90px; backdrop-filter:blur(10px);
+  }
+
+  .win-btns { display:flex; flex-direction:column; gap:10px; animation: fadeUp 0.5s ease 0.5s both; }
+
+  .btn-primary {
+    width:100%; padding:17px 28px; border:none; border-radius:16px; cursor:pointer;
+    font-family:'DM Sans',sans-serif; font-weight:700; font-size:15px; letter-spacing:1px;
+    background: linear-gradient(135deg, var(--teal), var(--teal-bright));
+    color: var(--ocean-deep);
+    box-shadow: 0 8px 24px var(--teal-glow);
+    transition: all 0.2s var(--ease-spring);
+  }
+  .btn-primary:hover  { transform:translateY(-2px); box-shadow:0 12px 32px var(--teal-glow); }
+  .btn-primary:active { transform:translateY(1px); }
+
+  .btn-secondary {
+    width:100%; padding:16px 28px; border-radius:16px; cursor:pointer;
+    font-family:'DM Sans',sans-serif; font-weight:600; font-size:15px; letter-spacing:1px;
+    background:var(--glass-bg); border:1px solid var(--glass-border);
+    color:var(--text-hi); backdrop-filter:blur(8px);
+    transition: all 0.2s ease;
+  }
+  .btn-secondary:hover  { border-color:var(--teal); background:rgba(14,165,201,0.1); }
+  .btn-secondary:active { transform:scale(0.98); }
+
+  /* ── PROGRESS BAR ── */
+  .progress-wrap { width:100%; margin-bottom:14px; }
+  .progress-label { display:flex; justify-content:space-between; font-size:10px; font-weight:600; letter-spacing:3px; text-transform:uppercase; color:var(--text-lo); margin-bottom:6px; }
+  .progress-track { width:100%; height:4px; background:rgba(255,255,255,0.06); border-radius:99px; overflow:hidden; }
+  .progress-fill  { height:100%; border-radius:99px; background:linear-gradient(90deg, var(--teal), var(--teal-bright)); transition:width 0.4s ease; }
+
+  @media (max-width:400px) {
+    h1 { font-size:64px; }
+    .level-card { padding:16px 18px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Animated background -->
+<div class="bg" id="bg"></div>
+
+<div class="app">
+  <!-- HOME -->
+  <div class="screen active" id="homeScreen">
+    <div class="logo-badge"><span></span> Puzzle · Game</div>
+    <h1>SHIFT</h1>
+    <p class="tagline">Slide tiles into order</p>
+    <div class="level-grid" id="levelGrid"></div>
+    <p class="home-footer">Tap any level to begin</p>
+  </div>
+
+  <!-- GAME -->
+  <div class="screen" id="gameScreen">
+    <div class="game-header">
+      <button class="ghost-btn" onclick="goHome()">← Back</button>
+      <div class="level-pill">
+        <div class="num" id="gameNum">LEVEL 1</div>
+        <div class="name" id="gameName">EASY</div>
+      </div>
+      <button class="ghost-btn" onclick="resetGame()">↺ Reset</button>
+    </div>
+
+    <div class="stats-row">
+      <div class="stat-glass">
+        <div class="s-label">Moves</div>
+        <div class="s-val" id="moveCount" style="color:var(--teal-bright)">0</div>
+      </div>
+      <div class="stat-glass">
+        <div class="s-label">Time</div>
+        <div class="s-val" id="timeCount" style="color:var(--gold)">00:00</div>
+      </div>
+    </div>
+
+    <div class="progress-wrap">
+      <div class="progress-label"><span>Progress</span><span id="progressText">0%</span></div>
+      <div class="progress-track"><div class="progress-fill" id="progressFill" style="width:0%"></div></div>
+    </div>
+
+    <div class="board-container">
+      <div class="board" id="board"></div>
+    </div>
+    <p class="game-hint">Tap a tile adjacent to the empty space</p>
+  </div>
+
+  <!-- WIN -->
+  <div class="screen" id="winScreen">
+    <div class="confetti-row">🏆</div>
+    <div class="win-title" id="winTitle" style="color:var(--teal-bright)">Solved!</div>
+    <p class="win-sub">Puzzle Complete</p>
+    <div class="win-stats">
+      <div class="win-stat">
+        <div class="s-label">Moves</div>
+        <div class="s-val" id="winMoves" style="font-family:'Playfair Display',serif;font-size:26px;color:var(--teal-bright)">0</div>
+      </div>
+      <div class="win-stat">
+        <div class="s-label">Time</div>
+        <div class="s-val" id="winTime" style="font-family:'Playfair Display',serif;font-size:26px;color:var(--gold)">00:00</div>
+      </div>
+      <div class="win-stat">
+        <div class="s-label">Level</div>
+        <div class="s-val" id="winLevel" style="font-family:'Playfair Display',serif;font-size:26px;">—</div>
+      </div>
+    </div>
+    <div class="win-btns">
+      <button class="btn-primary"    id="winPlayAgain" onclick="">Play Again</button>
+      <button class="btn-secondary"  id="winNext"      onclick="">Next Level →</button>
+      <button class="btn-secondary"  onclick="goHome()">Level Select</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ── CONFIG ───────────────────────────────────────── */
+const LEVELS = [
+  { id:1, name:"EASY",   grid:3, color:"#22d3ee", bg:"linear-gradient(135deg,#0e4f6e,#0a3348)" },
+  { id:2, name:"MEDIUM", grid:4, color:"#a78bfa", bg:"linear-gradient(135deg,#2e1a5e,#1a0f3a)" },
+  { id:3, name:"HARD",   grid:5, color:"#f472b6", bg:"linear-gradient(135deg,#5e1a3a,#3a0f25)" },
+];
+
+let currentLevel = null;
+let tiles = [];
+let moves = 0, seconds = 0, timer = null, running = false;
+let bestScores = {}, completedLevels = {};
+
+/* ── BUBBLE BG ── */
+(function spawnBubbles(){
+  const bg = document.getElementById('bg');
+  for(let i=0;i<14;i++){
+    const b=document.createElement('div'); b.className='bubble';
+    const sz = 8 + Math.random()*30;
+    b.style.cssText=`width:${sz}px;height:${sz}px;left:${Math.random()*100}%;bottom:-${sz}px;
+      animation-duration:${10+Math.random()*20}s;animation-delay:${Math.random()*15}s;`;
+    bg.appendChild(b);
+  }
+})();
+
+/* ── PUZZLE LOGIC ── */
+function createSolved(n){ const t=[]; for(let i=1;i<n*n;i++)t.push(i); t.push(0); return t; }
+
+function isSolvable(t,n){
+  const a=t.filter(x=>x!==0); let inv=0;
+  for(let i=0;i<a.length;i++) for(let j=i+1;j<a.length;j++) if(a[i]>a[j])inv++;
+  if(n%2===1) return inv%2===0;
+  const blankRow=Math.floor(t.indexOf(0)/n), rfb=n-blankRow;
+  return rfb%2===0 ? inv%2===1 : inv%2===0;
+}
+
+function makeShuffle(n){
+  let t=createSolved(n);
+  do { for(let i=t.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [t[i],t[j]]=[t[j],t[i]]; } }
+  while(!isSolvable(t,n)||isSolved(t,n));
+  return t;
+}
+
+function isSolved(t,n){ return createSolved(n).every((v,i)=>v===t[i]); }
+
+function calcProgress(t,n){
+  const s=createSolved(n); let c=0;
+  for(let i=0;i<t.length;i++) if(t[i]!==0&&t[i]===s[i]) c++;
+  return Math.round(c/(n*n-1)*100);
+}
+
+/* ── SCREENS ── */
+function show(id){
+  document.querySelectorAll('.screen').forEach(s=>{s.classList.remove('active');});
+  const el=document.getElementById(id); el.classList.add('active');
+}
+
+/* ── HOME ── */
+function buildHome(){
+  const grid=document.getElementById('levelGrid'); grid.innerHTML='';
+  LEVELS.forEach(lvl=>{
+    const done=completedLevels[lvl.id], best=bestScores[lvl.id];
+    const card=document.createElement('div'); card.className='level-card';
+    card.innerHTML=`
+      <div class="level-orb" style="background:${lvl.bg};color:${lvl.color}">${lvl.id}</div>
+      <div class="level-text">
+        <div class="level-num">Level ${lvl.id}</div>
+        <div class="level-name" style="color:${lvl.color}">${lvl.name}</div>
+        <div class="level-desc">${lvl.grid}×${lvl.grid} · ${lvl.grid*lvl.grid-1} tiles</div>
+      </div>
+      <div class="level-right">
+        ${done
+          ? `<div class="cleared-tag" style="color:${lvl.color};border-color:${lvl.color};">★ Cleared</div>`
+          : `<div class="cleared-tag" style="color:var(--text-lo);border-color:var(--text-lo)">Play →</div>`
+        }
+        ${best ? `<div class="best-score">Best: ${best.moves} mv · ${fmt(best.time)}</div>` : ''}
+      </div>`;
+    card.addEventListener('click',()=>startLevel(lvl));
+    grid.appendChild(card);
+  });
+}
+
+function goHome(){ stopTimer(); show('homeScreen'); buildHome(); }
+
+/* ── GAME ── */
+function startLevel(lvl){
+  currentLevel=lvl; tiles=makeShuffle(lvl.grid);
+  moves=0; seconds=0; running=true;
+  document.getElementById('gameNum').textContent=`LEVEL ${lvl.id}`;
+  document.getElementById('gameName').textContent=lvl.name;
+  document.getElementById('gameName').style.color=lvl.color;
+  updateStats();
+  renderBoard();
+  show('gameScreen');
+  stopTimer();
+  timer=setInterval(()=>{ if(running){ seconds++; updateStats(); } },1000);
+}
+
+function resetGame(){ if(currentLevel) startLevel(currentLevel); }
+
+function stopTimer(){ clearInterval(timer); timer=null; }
+
+function updateStats(){
+  document.getElementById('moveCount').textContent=moves;
+  document.getElementById('timeCount').textContent=fmt(seconds);
+  const pct=calcProgress(tiles,currentLevel.grid);
+  document.getElementById('progressFill').style.width=pct+'%';
+  document.getElementById('progressText').textContent=pct+'%';
+}
+
+function fmt(s){ return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`; }
+
+function renderBoard(){
+  const n=currentLevel.grid;
+  const raw=Math.min(380, window.innerWidth-60);
+  const ts=Math.floor((raw-(n-1)*5-28)/n);
+  const solved=createSolved(n);
+  const board=document.getElementById('board');
+  board.style.gridTemplateColumns=`repeat(${n},${ts}px)`;
+  board.innerHTML='';
+  tiles.forEach((val,idx)=>{
+    const t=document.createElement('div');
+    const isBlank=val===0, inPlace=val!==0&&solved[idx]===val;
+    t.className='tile'+(isBlank?' blank':'')+(inPlace?' correct':'');
+    t.style.cssText=`width:${ts}px;height:${ts}px;
+      font-size:${n===3?26:n===4?20:14}px;
+      background:${isBlank?'':'rgba(255,255,255,0.05)'};
+      color:${inPlace?currentLevel.color:'var(--text-hi)'};`;
+    if(!isBlank){
+      t.textContent=val;
+      if(inPlace){ const dot=document.createElement('div'); dot.className='correct-dot'; t.appendChild(dot); dot.style.background=currentLevel.color; dot.style.boxShadow=`0 0 6px ${currentLevel.color}`; }
+      t.addEventListener('click',()=>clickTile(idx));
+    }
+    board.appendChild(t);
+  });
+}
+
+function clickTile(idx){
+  if(!running) return;
+  const n=currentLevel.grid;
+  const bi=tiles.indexOf(0);
+  const tr=Math.floor(idx/n),tc=idx%n,br=Math.floor(bi/n),bc=bi%n;
+  if(!((tr===br&&Math.abs(tc-bc)===1)||(tc===bc&&Math.abs(tr-br)===1))) return;
+  [tiles[idx],tiles[bi]]=[tiles[bi],tiles[idx]];
+  moves++;
+  const tile=document.getElementById('board').children[idx];
+  tile.classList.remove('pop'); void tile.offsetWidth; tile.classList.add('pop');
+  renderBoard(); updateStats();
+  if(isSolved(tiles,n)){ running=false; stopTimer(); setTimeout(showWin,280); }
+}
+
+/* ── WIN ── */
+function showWin(){
+  const lvl=currentLevel;
+  const score={moves,time:seconds};
+  const prev=bestScores[lvl.id];
+  if(!prev||moves<prev.moves) bestScores[lvl.id]=score;
+  completedLevels[lvl.id]=true;
+
+  document.getElementById('winTitle').textContent=lvl.name==='EASY'?'Solved!':lvl.name==='MEDIUM'?'Brilliant!':'Legendary!';
+  document.getElementById('winTitle').style.color=lvl.color;
+  document.getElementById('winMoves').textContent=moves;
+  document.getElementById('winTime').textContent=fmt(seconds);
+  document.getElementById('winLevel').textContent=lvl.name;
+  document.getElementById('winLevel').style.color=lvl.color;
+
+  const pa=document.getElementById('winPlayAgain');
+  pa.onclick=()=>startLevel(lvl);
+
+  const nx=document.getElementById('winNext');
+  const nextLvl=LEVELS.find(l=>l.id===lvl.id+1);
+  if(nextLvl){ nx.style.display=''; nx.onclick=()=>startLevel(nextLvl); nx.textContent=`Next: ${nextLvl.name} →`; }
+  else { nx.style.display='none'; }
+
+  show('winScreen');
+}
+
+/* ── INIT ── */
+buildHome();
+</script>
+</body>
+</html>
